@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Nómina Semanal Pro</title>
+    <meta name="theme-color" content="#0b57d0">
+    <link rel="manifest" id="pwa-manifest">
+    
+    <style>
+        :root {
+            --primary: #0b57d0;
+            --surface: #fef7ff;
+            --outline: #79747e;
+            --success: #1ea446;
+            --error: #b3261e;
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; font-family: 'Segoe UI', Roboto, sans-serif; }
+        body { background-color: #f0f2f5; margin: 0; padding: 12px; display: flex; justify-content: center; }
+        .app-container { width: 100%; max-width: 500px; }
+
+        /* Resumen */
+        .summary-card {
+            background: var(--primary); color: white; padding: 20px; border-radius: 24px;
+            margin-bottom: 16px; box-shadow: 0 4px 12px rgba(11, 87, 208, 0.2); text-align: center;
+        }
+        .summary-total { font-size: 32px; font-weight: 800; margin: 5px 0; display: block; }
+
+        /* Input */
+        .input-card {
+            background: #fff; padding: 16px; border-radius: 20px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1); margin-bottom: 16px;
+            display: flex; flex-direction: column; gap: 10px;
+        }
+        input { width: 100%; padding: 12px; border: 1px solid var(--outline); border-radius: 10px; font-size: 16px; }
+        .btn-main { background: var(--primary); color: white; padding: 14px; border: none; border-radius: 100px; width: 100%; font-weight: bold; cursor: pointer; }
+
+        /* Trabajador Card */
+        .worker-card {
+            background: #fff; border-radius: 20px; padding: 16px;
+            margin-bottom: 12px; border: 1px solid #e0e0e0;
+        }
+        .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
+        .name { font-size: 17px; font-weight: 600; margin: 0; }
+        .pago-badge { background: #eaf2ff; color: var(--primary); padding: 6px 12px; border-radius: 10px; font-weight: 700; font-size: 18px; }
+
+        /* Calendario Semanal */
+        .week-grid {
+            display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 15px;
+        }
+        .day-btn {
+            aspect-ratio: 1; border: 1px solid #ddd; border-radius: 8px;
+            background: #f8f9fa; font-size: 10px; font-weight: bold;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            cursor: pointer; transition: 0.2s; color: #666;
+        }
+        .day-btn.active { background: var(--success); color: white; border-color: var(--success); box-shadow: 0 2px 4px rgba(30, 164, 70, 0.3); }
+
+        /* Acciones */
+        .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .btn-sm { padding: 8px; border-radius: 8px; border: none; font-size: 12px; font-weight: 500; cursor: pointer; }
+        .btn-bonus { background: #e8def8; color: #1d192b; }
+        .btn-reset { background: #f1f3f4; color: #444; }
+        .btn-delete { background: #feeef0; color: var(--error); grid-column: span 2; margin-top: 4px; }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <div class="summary-card">
+        <span style="font-size: 12px; opacity: 0.9; text-transform: uppercase;">Total a Pagar Semana</span>
+        <span class="summary-total" id="granTotal">$0.00</span>
+    </div>
+
+    <div class="input-card">
+        <input type="text" id="nombre" placeholder="Nombre">
+        <input type="number" id="sueldo" placeholder="Sueldo diario ($)">
+        <button class="btn-main" onclick="agregar()">+ Añadir Trabajador</button>
+    </div>
+
+    <div id="listaContainer"></div>
+</div>
+
+<script>
+    const DIAS = ['Lun', 'Mar', 'Mie', 'Jue', 'Vie', 'Sab', 'Dom'];
+
+    document.addEventListener('DOMContentLoaded', render);
+
+    function agregar() {
+        const n = document.getElementById('nombre'), s = document.getElementById('sueldo');
+        if(!n.value || !s.value) return;
+        
+        let db = JSON.parse(localStorage.getItem('nom_semanal')) || [];
+        db.push({
+            id: Date.now(),
+            nombre: n.value,
+            sueldo: parseFloat(s.value),
+            asistencia: [false, false, false, false, false, false, false], // L M M J V S D
+            bonos: 0
+        });
+        localStorage.setItem('nom_semanal', JSON.stringify(db));
+        n.value = ""; s.value = ""; render();
+    }
+
+    function toggleDia(workerId, dayIndex) {
+        let db = JSON.parse(localStorage.getItem('nom_semanal'));
+        db = db.map(t => {
+            if(t.id === workerId) t.asistencia[dayIndex] = !t.asistencia[dayIndex];
+            return t;
+        });
+        localStorage.setItem('nom_semanal', JSON.stringify(db));
+        render();
+    }
+
+    function render() {
+        const container = document.getElementById('listaContainer');
+        const db = JSON.parse(localStorage.getItem('nom_semanal')) || [];
+        let acumuladoGeneral = 0;
+
+        container.innerHTML = db.map(t => {
+            const diasTrabajados = t.asistencia.filter(d => d).length;
+            const pagoPersona = (t.sueldo * diasTrabajados) + t.bonos;
+            acumuladoGeneral += pagoPersona;
+
+            return `
+            <div class="worker-card">
+                <div class="header">
+                    <div>
+                        <p class="name">${t.nombre}</p>
+                        <p style="font-size: 12px; color: #666; margin: 2px 0;">$${t.sueldo}/día | Extra: $${t.bonos}</p>
+                    </div>
+                    <div class="pago-badge">$${pagoPersona.toFixed(2)}</div>
+                </div>
+                
+                <div class="week-grid">
+                    ${DIAS.map((d, i) => `
+                        <div class="day-btn ${t.asistencia[i] ? 'active' : ''}" onclick="toggleDia(${t.id}, ${i})">
+                            <span>${d}</span>
+                            <span>${t.asistencia[i] ? '✔' : '·'}</span>
+                        </div>
+                    `).join('')}
+                </div>
+
+                <div class="actions">
+                    <button class="btn-sm btn-bonus" onclick="addBonus(${t.id})">💰 Bono/Extra</button>
+                    <button class="btn-sm btn-reset" onclick="reset(${t.id})">🔄 Limpiar Semana</button>
+                    <button class="btn-sm btn-delete" onclick="eliminar(${t.id})">Eliminar Trabajador</button>
+                </div>
+            </div>
+            `;
+        }).join('');
+
+        document.getElementById('granTotal').innerText = `$${acumuladoGeneral.toLocaleString('es-MX', {minimumFractionDigits: 2})}`;
+    }
+
+    function addBonus(id) {
+        const monto = prompt("Monto extra:");
+        if (monto && !isNaN(monto)) {
+            let db = JSON.parse(localStorage.getItem('nom_semanal'));
+            db = db.map(t => t.id === id ? {...t, bonos: t.bonos + parseFloat(monto)} : t);
+            localStorage.setItem('nom_semanal', JSON.stringify(db));
+            render();
+        }
+    }
+
+    function reset(id) {
+        if(confirm("¿Vaciar asistencia y bonos de esta semana?")) {
+            let db = JSON.parse(localStorage.getItem('nom_semanal'));
+            db = db.map(t => t.id === id ? {...t, asistencia: [false,false,false,false,false,false,false], bonos: 0} : t);
+            localStorage.setItem('nom_semanal', JSON.stringify(db));
+            render();
+        }
+    }
+
+    function eliminar(id) {
+        if(confirm("¿Quitar de la lista?")) {
+            let db = JSON.parse(localStorage.getItem('nom_semanal')).filter(t => t.id !== id);
+            localStorage.setItem('nom_semanal', JSON.stringify(db));
+            render();
+        }
+    }
+
+    // PWA
+    const manifest = { "name": "Nómina Semanal", "display": "standalone", "start_url": ".", "theme_color": "#0b57d0", "icons": [{"src": "https://cdn-icons-png.flaticon.com", "sizes": "512x512", "type": "image/png"}] };
+    document.getElementById('pwa-manifest').setAttribute('href', URL.createObjectURL(new Blob([JSON.stringify(manifest)], {type: 'application/json'})));
+</script>
+</body>
+</html>
